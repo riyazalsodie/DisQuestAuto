@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://fonts.gstatic.com; script-src 'self';">
+  <title>DisQuestAuto</title>
+  <link rel="stylesheet" href="style.css"/>
+</head>
+<body>
+<div id="app">
+
+  <!-- Titlebar -->
+  <div id="titlebar">
+    <div class="title-left">
+      <div class="logo-icon">D</div>
+      <span class="title-text">DisQuestAuto</span>
+    </div>
+    <div class="win-controls">
+      <button class="win-btn" id="btn-min"   title="Minimize"></button>
+      <button class="win-btn" id="btn-max"   title="Maximize" style="background:#28c840"></button>
+      <button class="win-btn" id="btn-close" title="Close"></button>
+    </div>
+  </div>
+
+  <div id="content">
+
+    <!-- ── SCREEN 1: Welcome / Consent ─────────────────────────────────── -->
+    <div class="screen" id="screen-welcome">
+      <div class="welcome-card">
+        <div class="discord-logo">🎮</div>
+        <h1>Discord Quest Auto</h1>
+        <p class="subtitle">
+          Automatically completes your active Discord Quests in the background — no manual steps needed.
+        </p>
+        <div class="notice-box">
+          <div class="notice-title">⚡ What will happen</div>
+          <ul>
+            <li>Discord stays open — nothing is restarted or killed</li>
+            <li>App automatically opens Discord DevTools &amp; pastes the script</li>
+            <li>Don't touch your keyboard or mouse for ~8 seconds after clicking</li>
+            <li>Progress appears here in real-time once the script runs</li>
+          </ul>
+        </div>
+        <button class="btn-allow" id="btn-allow">
+          <span>🚀</span> Allow &amp; Start
+        </button>
+      </div>
+    </div>
+
+    <!-- ── SCREEN 2: Loading / Injection Status ─────────────────────────── -->
+    <div class="screen hidden" id="screen-loading">
+      <div class="loading-card">
+        <div class="spinner"></div>
+        <h2>Setting things up…</h2>
+        <div id="loading-msg">Preparing</div>
+        <div class="step-list">
+          <div class="step-item" id="step-launch">
+            <div class="step-icon" id="si-launch">1</div>
+            <span>⚠️ Don't touch keyboard or mouse yet…</span>
+          </div>
+          <div class="step-item" id="step-connect">
+            <div class="step-icon" id="si-connect">2</div>
+            <span>Focusing Discord &amp; opening DevTools</span>
+          </div>
+          <div class="step-item" id="step-inject">
+            <div class="step-icon" id="si-inject">3</div>
+            <span>Typing "allow pasting" &amp; running script</span>
+          </div>
+          <div class="step-item" id="step-done">
+            <div class="step-icon" id="si-done">4</div>
+            <span>Script running — fetching quests</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── SCREEN 3: Dashboard ───────────────────────────────────────────── -->
+    <div class="screen hidden" id="screen-dashboard">
+      <div class="dash-header">
+        <h2>Quest Dashboard</h2>
+        <div class="dash-stats">
+          <div class="stat-pill">
+            <div class="stat-dot running"></div>
+            <span id="stat-running">0 Running</span>
+          </div>
+          <div class="stat-pill">
+            <div class="stat-dot done"></div>
+            <span id="stat-done">0 Done</span>
+          </div>
+          <div class="stat-pill">
+            <div class="stat-dot pending"></div>
+            <span id="stat-pending">0 Pending</span>
+          </div>
+        </div>
+      </div>
+      <div class="quest-grid" id="quest-grid">
+        <!-- Quest cards injected by renderer.js -->
+      </div>
+      <div class="log-strip">
+        <div class="log-dot"></div>
+        <div class="log-text" id="log-text">Waiting for quest data…</div>
+      </div>
+    </div>
+
+  </div><!-- /content -->
+</div><!-- /app -->
+
+<script src="renderer.js"></script>
+</body>
+</html>
