@@ -11,6 +11,7 @@ const PORT = 47432;
 
 let mainWindow;
 let questData = {};
+let pendingCommands = [];
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Express HTTP server — receives progress POSTed by the injected script
@@ -36,12 +37,17 @@ expressApp.post('/quests', (req, res) => {
       taskName: q.taskName,
       secondsDone: q.secondsDone,
       secondsNeeded: q.secondsNeeded,
-      status: 'running',
+      status: q.status || 'pending',
       expiresAt: q.expiresAt
     };
   });
   if (mainWindow) mainWindow.webContents.send('quests-init', Object.values(questData));
   res.json({ ok: true });
+});
+
+expressApp.get('/commands', (req, res) => {
+  res.json(pendingCommands);
+  pendingCommands = [];
 });
 
 expressApp.post('/progress', (req, res) => {
@@ -99,7 +105,7 @@ wss.on('connection', (ws) => {
       
       if (parsed.type === 'quests') {
         parsed.quests.forEach(q => {
-          questData[q.id] = { id: q.id, name: q.name, appName: q.appName, taskName: q.taskName, secondsDone: q.secondsDone, secondsNeeded: q.secondsNeeded, status: 'running', expiresAt: q.expiresAt };
+          questData[q.id] = { id: q.id, name: q.name, appName: q.appName, taskName: q.taskName, secondsDone: q.secondsDone, secondsNeeded: q.secondsNeeded, status: q.status || 'pending', expiresAt: q.expiresAt };
         });
         if (mainWindow) mainWindow.webContents.send('quests-init', Object.values(questData));
       }
@@ -216,9 +222,6 @@ Start-Sleep -Milliseconds 400
 [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
 Start-Sleep -Milliseconds 800
 
-# Close DevTools with Ctrl+Shift+I
-[System.Windows.Forms.SendKeys]::SendWait('^+i')
-
 Write-Output 'SUCCESS'
 `;
 
@@ -283,6 +286,21 @@ ipcMain.on('play-beep', () => {
 ipcMain.on('focus-discord', () => {
   // Focus Discord
   exec(`powershell -ExecutionPolicy Bypass -NonInteractive -Command "$shell = New-Object -ComObject WScript.Shell; foreach ($t in @('Discord', 'DiscordCanary', 'DiscordPTB', 'Discord Canary', 'Discord PTB')) { if ($shell.AppActivate($t)) { break } } if (!$?) { $proc = Get-Process | Where-Object { $_.Name -like '*Discord*' -and $_.MainWindowTitle -ne '' } | Select-Object -First 1; if ($proc) { $shell.AppActivate($proc.Id) } }"`);
+});
+
+ipcMain.on('claim-reward', (event, questId) => {
+  // Add to command queue for the Discord script
+  const q = questData[questId];
+  const questName = q ? q.name : '';
+  pendingCommands.push({ type: 'CLAIM', questId, questName });
+
+  // Focus Discord
+  exec(`powershell -ExecutionPolicy Bypass -NonInteractive -Command "$shell = New-Object -ComObject WScript.Shell; foreach ($t in @('Discord', 'DiscordCanary', 'DiscordPTB', 'Discord Canary', 'Discord PTB')) { if ($shell.AppActivate($t)) { break } } if (!$?) { $proc = Get-Process | Where-Object { $_.Name -like '*Discord*' -and $_.MainWindowTitle -ne '' } | Select-Object -First 1; if ($proc) { $shell.AppActivate($proc.Id) } }"`);
+  
+  // Deep link to quests
+  setTimeout(() => {
+    shell.openExternal('discord://-/discovery/quests').catch(() => {});
+  }, 300);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

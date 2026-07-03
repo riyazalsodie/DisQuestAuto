@@ -6,6 +6,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   close: () => ipcRenderer.send('close-window'),
   playBeep: () => ipcRenderer.send('play-beep'),
   focusDiscord: () => ipcRenderer.send('focus-discord'),
+  claimReward: (questId) => ipcRenderer.send('claim-reward', questId),
+  onQuestUpdate: (callback) => ipcRenderer.on('quest-update', (event, data) => callback(data)),
 
   onInjectStatus: (cb) => ipcRenderer.on('inject-status', (_, data) => cb(data)),
   onQuestsInit: (cb) => ipcRenderer.on('quests-init', (_, data) => cb(data)),

@@ -136,7 +136,7 @@ function buildCard(quest) {
       <div class="quest-app-icon">${getEmoji(quest.appName)}</div>
       <div class="quest-info">
         <div class="quest-name" title="${quest.name}">${quest.name}</div>
-        <div class="quest-app">${quest.appName || ''}</div>
+        <div class="quest-app">${quest.appName || ''} <span style="font-size: 10px; color: var(--text-3); font-family: monospace; margin-left: 6px;">[ID: ${quest.id}]</span></div>
       </div>
       <div class="quest-status-badge badge-${status}">${status}</div>
     </div>
@@ -154,7 +154,11 @@ function buildCard(quest) {
       </div>
       <div class="quest-seconds">${Math.round(quest.secondsDone)} / ${quest.secondsNeeded} seconds</div>
     </div>
+    <button class="btn-allow btn-claim" id="btn-claim-${quest.id}" style="display: ${status === 'completed' ? 'block' : 'none'}; margin-top: 15px; font-size: 13px; padding: 8px 16px; width: 100%;">🎁 Claim Reward</button>
   `;
+  
+  // Attach event listener after adding to DOM?
+  // We return HTML here, so we must attach after insertion.
   return card;
 }
 
@@ -183,6 +187,15 @@ function updateCardUI(quest) {
   card.querySelector('.quest-seconds').textContent = `${Math.round(quest.secondsDone)} / ${quest.secondsNeeded} seconds`;
   const fill = document.getElementById(`pf-${quest.id}`);
   if (fill) fill.style.width = `${pct}%`;
+  
+  const claimBtn = document.getElementById(`btn-claim-${quest.id}`);
+  if (claimBtn) {
+    if (status === 'completed') {
+      claimBtn.style.display = 'block';
+    } else {
+      claimBtn.style.display = 'none';
+    }
+  }
 }
 
 function setLog(text) {
@@ -221,6 +234,14 @@ api.onQuestsInit(list => {
     setTimeout(() => {
       const card = buildCard(q);
       grid.appendChild(card);
+      
+      // Attach claim button listener
+      const claimBtn = document.getElementById(`btn-claim-${q.id}`);
+      if (claimBtn) {
+        claimBtn.addEventListener('click', () => {
+          api.claimReward(q.id);
+        });
+      }
     }, i * 80);
   });
 
@@ -234,7 +255,14 @@ api.onQuestStart(q => {
     updateCardUI(quests[q.id]);
   } else {
     quests[q.id] = { ...q, status: 'running' };
-    document.getElementById('quest-grid').appendChild(buildCard(quests[q.id]));
+    const card = buildCard(quests[q.id]);
+    document.getElementById('quest-grid').appendChild(card);
+    
+    // Attach listener
+    const claimBtn = document.getElementById(`btn-claim-${q.id}`);
+    if (claimBtn) claimBtn.addEventListener('click', () => {
+      api.claimReward(q.id);
+    });
   }
   updateStats();
   setLog(`▶ Started: ${q.name}`);
@@ -280,21 +308,6 @@ api.onNoQuests(() => {
 
 api.onAllDone(() => {
   setLog('🏆 All quests completed! Great success.');
-  
-  if (!document.getElementById('btn-claim-reward')) {
-    const grid = document.getElementById('quest-grid');
-    grid.insertAdjacentHTML('beforebegin', `
-      <div id="all-done-banner" style="background: rgba(40,200,64,0.1); border: 1px solid rgba(40,200,64,0.3); border-radius: 12px; padding: 20px; margin-bottom: 20px; text-align: center; color: white;">
-        <div style="font-size: 24px; margin-bottom: 10px;">🏆 All Quests Completed!</div>
-        <p style="margin-bottom: 15px; color: var(--text-2);">Every enrolled quest has been completed. Check Discord for your rewards!</p>
-        <button class="btn-allow" id="btn-claim-reward" style="font-size: 14px; padding: 10px 20px; width: auto; display: inline-block;">🎁 Claim Reward in Discord</button>
-      </div>
-    `);
-    document.getElementById('btn-claim-reward').addEventListener('click', () => {
-      api.focusDiscord();
-    });
-  }
-  
   api.playBeep();
 });
 

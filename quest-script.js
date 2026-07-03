@@ -35,10 +35,10 @@ let GuildChannelStore = Object.values(wpRequire.c).find(x => x?.exports?.Ay?.get
 let FluxDispatcher = Object.values(wpRequire.c).find(x => x?.exports?.h?.__proto__?.flushWaitQueue)?.exports?.h;
 let api = Object.values(wpRequire.c).find(x => x?.exports?.Bo?.get)?.exports?.Bo;
 
-const supportedTasks = ["WATCH_VIDEO", "PLAY_ON_DESKTOP", "STREAM_ON_DESKTOP", "PLAY_ACTIVITY"];
+const supportedTasks = ["WATCH_VIDEO", "WATCH_VIDEO_ON_MOBILE", "PLAY_ON_DESKTOP", "STREAM_ON_DESKTOP", "PLAY_ACTIVITY"];
 let quests = [...QuestsStore.quests.values()].filter(x =>
   x.userStatus?.enrolledAt &&
-  !x.userStatus?.completedAt &&
+  !x.userStatus?.claimedAt &&
   new Date(x.config.expiresAt).getTime() > Date.now() &&
   supportedTasks.find(y => Object.keys((x.config.taskConfig ?? x.config.taskConfigV2).tasks).includes(y))
 );
@@ -53,7 +53,7 @@ if (quests.length === 0) {
     const taskConfig = q.config.taskConfig ?? q.config.taskConfigV2;
     const taskName = supportedTasks.find(x => taskConfig.tasks[x] != null);
     const secondsNeeded = taskConfig.tasks[taskName].target;
-    const secondsDone = q.userStatus?.progress?.[taskName]?.value ?? 0;
+    const secondsDone = q.userStatus?.completedAt ? secondsNeeded : (q.userStatus?.progress?.[taskName]?.value ?? 0);
     return {
       id: q.id,
       name: q.config.messages.questName,
@@ -61,13 +61,21 @@ if (quests.length === 0) {
       taskName,
       secondsNeeded,
       secondsDone,
-      status: 'pending',
+      status: q.userStatus?.completedAt ? 'completed' : 'pending',
       expiresAt: q.config.expiresAt
     };
   });
   reportQuests(questList);
 
+  const myId = Date.now();
+  window.__DISQUEST_ID__ = myId;
+
   const processQuest = async (quest) => {
+    // Re-check quest status in case it was completed in the background or by an older script
+    const latestQuest = QuestsStore.quests.get(quest.id);
+    if (latestQuest?.userStatus?.claimedAt != null) return;
+    if (latestQuest?.userStatus?.completedAt != null) return; // Already completed, nothing to progress!
+
     const pid = Math.floor(Math.random() * 30000) + 1000;
     const applicationId = quest.config.application.id;
     const applicationName = quest.config.application.name;
@@ -77,21 +85,34 @@ if (quests.length === 0) {
     const secondsNeeded = taskConfig.tasks[taskName].target;
     let secondsDone = quest.userStatus?.progress?.[taskName]?.value ?? 0;
 
+    if (secondsDone >= secondsNeeded) {
+      reportToApp({ type: 'quest_complete', questId: quest.id, questName, appName: applicationName });
+      return;
+    }
+
     reportToApp({ type: 'quest_start', questId: quest.id, questName, taskName, secondsNeeded, secondsDone, appName: applicationName });
 
-    if (taskName === "WATCH_VIDEO") {
+    if (taskName === "WATCH_VIDEO" || taskName === "WATCH_VIDEO_ON_MOBILE") {
       const speed = 7;
       while (secondsDone < secondsNeeded) {
+        if (window.__DISQUEST_ID__ !== myId) return; // Abort if a new script was injected
+
         const remaining = Math.min(speed, secondsNeeded - secondsDone);
         await new Promise(resolve => setTimeout(resolve, remaining * 1000));
 
         const timestamp = secondsDone + speed;
-        await api.post({ url: `/quests/${quest.id}/video-progress`, body: { timestamp: Math.min(secondsNeeded, timestamp + Math.random()) } });
-        secondsDone = Math.min(secondsNeeded, timestamp);
-
-        reportToApp({ type: 'progress', questId: quest.id, questName, taskName, secondsDone, secondsNeeded, appName: applicationName });
+        try {
+          await api.post({ url: `/quests/${quest.id}/video-progress`, body: { timestamp: Math.min(secondsNeeded, timestamp + Math.random()) } });
+          secondsDone = Math.min(secondsNeeded, timestamp);
+          reportToApp({ type: 'progress', questId: quest.id, questName, taskName, secondsDone, secondsNeeded, appName: applicationName });
+        } catch (err) {
+          reportToApp({ type: 'error', questId: quest.id, questName, message: `Video progress failed: ${err.message || err.status || 'Unknown error'}` });
+          return; // Stop processing this quest
+        }
       }
-      await api.post({ url: `/quests/${quest.id}/video-progress`, body: { timestamp: secondsNeeded } });
+      try {
+        await api.post({ url: `/quests/${quest.id}/video-progress`, body: { timestamp: secondsNeeded } });
+      } catch (e) {}
 
     } else if (taskName === "PLAY_ON_DESKTOP") {
       if (!isApp) return reportToApp({ type: 'error', questId: quest.id, questName, message: 'Requires Discord desktop app' });
@@ -170,15 +191,24 @@ if (quests.length === 0) {
       const streamKey = `call:${channelId}:1`;
 
       while (secondsDone < secondsNeeded) {
-        const res = await api.post({ url: `/quests/${quest.id}/heartbeat`, body: { stream_key: streamKey, terminal: false } });
-        secondsDone = res.body.progress.PLAY_ACTIVITY.value;
+        if (window.__DISQUEST_ID__ !== myId) return; // Abort if a new script was injected
 
-        reportToApp({ type: 'progress', questId: quest.id, questName, taskName, secondsDone, secondsNeeded, appName: applicationName });
+        try {
+          const res = await api.post({ url: `/quests/${quest.id}/heartbeat`, body: { stream_key: streamKey, terminal: false } });
+          secondsDone = res.body.progress.PLAY_ACTIVITY.value;
 
-        if (secondsDone >= secondsNeeded) break;
-        await new Promise(resolve => setTimeout(resolve, 20 * 1000));
+          reportToApp({ type: 'progress', questId: quest.id, questName, taskName, secondsDone, secondsNeeded, appName: applicationName });
+
+          if (secondsDone >= secondsNeeded) break;
+          await new Promise(resolve => setTimeout(resolve, 20 * 1000));
+        } catch (err) {
+          reportToApp({ type: 'error', questId: quest.id, questName, message: `Activity progress failed: ${err.message || err.status || 'Unknown error'}` });
+          return;
+        }
       }
-      await api.post({ url: `/quests/${quest.id}/heartbeat`, body: { stream_key: streamKey, terminal: true } });
+      try {
+        await api.post({ url: `/quests/${quest.id}/heartbeat`, body: { stream_key: streamKey, terminal: true } });
+      } catch (e) {}
     }
 
     reportToApp({ type: 'quest_complete', questId: quest.id, questName, appName: applicationName });
@@ -190,4 +220,67 @@ if (quests.length === 0) {
     }
     reportToApp({ type: 'all_done' });
   })();
+
+  // Poll for commands from the Electron app (like 'CLAIM' button clicks)
+  if (window.__DISQUEST_INTERVAL__) clearInterval(window.__DISQUEST_INTERVAL__);
+  window.__DISQUEST_INTERVAL__ = setInterval(async () => {
+    if (window.__DISQUEST_ID__ !== myId) {
+      clearInterval(window.__DISQUEST_INTERVAL__);
+      return;
+    }
+    try {
+      const res = await fetch('http://127.0.0.1:47432/commands');
+      if (!res.ok) return;
+      const cmds = await res.json();
+      for (const cmd of cmds) {
+        if (cmd.type === 'CLAIM') {
+          console.log(`%c[DisQuestAuto] Looking for Claim Reward button in Discord UI for ${cmd.questName || cmd.questId}...`, 'color: #00ff00; font-size: 14px;');
+          
+          let attempts = 0;
+          const tryClick = setInterval(() => {
+            attempts++;
+            const elements = Array.from(document.querySelectorAll('button, [role="button"], div'));
+            const claimEls = elements.filter(el => {
+              if (el.children.length > 2) return false;
+              const text = el.innerText || el.textContent || '';
+              return text.trim().toLowerCase() === 'claim reward';
+            });
+            
+            if (claimEls.length > 0) {
+              let targetBtn = claimEls[0];
+              if (cmd.questName) {
+                const searchName = cmd.questName.toLowerCase().split(' ')[0]; // Use first word to be safe
+                for (const btn of claimEls) {
+                  let parent = btn.parentElement;
+                  let found = false;
+                  while (parent && parent !== document.body) {
+                    if ((parent.innerText || '').toLowerCase().includes(searchName)) {
+                      found = true;
+                      break;
+                    }
+                    parent = parent.parentElement;
+                  }
+                  if (found) {
+                    targetBtn = btn;
+                    break;
+                  }
+                }
+              }
+              
+              const clickable = targetBtn.closest('button') || targetBtn.closest('[role="button"]') || targetBtn;
+              console.log(`%c[DisQuestAuto] Found Claim Reward button! Clicking it to open modal...`, 'color: #00ff00; font-size: 16px; font-weight: bold;');
+              clickable.click();
+              clearInterval(tryClick);
+              return;
+            }
+            
+            if (attempts > 20) {
+              console.log('%c[DisQuestAuto] Gave up waiting for Claim Reward button in Discord UI.', 'color: #ff0000; font-size: 14px;');
+              clearInterval(tryClick);
+            }
+          }, 500);
+        }
+      }
+    } catch (e) {}
+  }, 1000);
 }
